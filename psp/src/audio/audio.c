@@ -127,7 +127,7 @@ int ice_audio_init(void) {
     playback_errors = 0;
 
     audio_mutex = sceKernelCreateSema(
-        "ice_audio_mutex", 0, 1, 1, NULL
+        "ice_audio_mutex", 1, 1, 1, NULL
     );
     if (audio_mutex < 0) {
         audio_running = 0;
