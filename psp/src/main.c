@@ -333,31 +333,40 @@ int main(void) {
                             ((uint32_t)audio_packet[10] << 8) |
                             (uint32_t)audio_packet[11];
 
-                        /* Track audio packet sequence numbers. */
+                        int accept_audio_packet = 0;
+
+                        /* Track sequence numbers and reject packets that have
+                         * already arrived or are older than the newest packet.
+                         * Unsigned subtraction keeps this valid across wraparound. */
                         if (!audio_sequence_initialized) {
                             last_audio_sequence = received_sequence;
                             audio_sequence_initialized = 1;
                             audio_packets_expected = 1;
+                            accept_audio_packet = 1;
                         } else {
                             uint32_t sequence_delta =
                                 received_sequence - last_audio_sequence;
 
                             if (sequence_delta == 0) {
                                 audio_duplicates++;
-                            } else if (sequence_delta < 0x80000000) {
+                            } else if (sequence_delta < 0x80000000U) {
                                 audio_packets_expected += sequence_delta;
 
-                                if (sequence_delta > 1) {
-                                    audio_packets_lost += sequence_delta - 1;
+                                if (sequence_delta > 1U) {
+                                    audio_packets_lost += sequence_delta - 1U;
                                 }
 
                                 last_audio_sequence = received_sequence;
+                                accept_audio_packet = 1;
                             } else {
                                 audio_out_of_order++;
                             }
                         }
 
-                        ice_audio_queue(audio_packet + 14, payload_len);
+                        /* Never enqueue duplicates or stale/out-of-order audio. */
+                        if (accept_audio_packet) {
+                            ice_audio_queue(audio_packet + 14, payload_len);
+                        }
                     }
                 }
                 packets_read++;
