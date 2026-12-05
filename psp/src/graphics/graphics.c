@@ -11,8 +11,8 @@
 #define LIST_SIZE (256 * 1024)
 
 typedef struct {
-    float x, y, z;
     unsigned int color;
+    float x, y, z;
 } gfx_vertex_t;
 
 static unsigned int __attribute__((aligned(16))) display_list[LIST_SIZE / 4];
@@ -105,7 +105,7 @@ void ice_gfx_text(int x, int y, const char *text, int scale,
     int cursor = x;
     if (!text || scale < 1) return;
 
-    while (*text && text_vertex_count + 70 < 4096) {
+    while (*text && text_vertex_count + 70 < 16384) {
         char c = *text++;
         const unsigned char *glyph = NULL;
         int i, row;

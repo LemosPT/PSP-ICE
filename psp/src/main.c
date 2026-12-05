@@ -76,13 +76,13 @@ static int send_hello(int sock, uint32_t *sequence) {
 }
 
 
-#define UI_COLOR_BG       GU_COLOR(7, 12, 19, 255)
-#define UI_COLOR_PANEL    GU_COLOR(18, 28, 41, 255)
-#define UI_COLOR_PANEL2   GU_COLOR(25, 38, 54, 255)
-#define UI_COLOR_BLUE     GU_COLOR(0, 145, 235, 255)
-#define UI_COLOR_WHITE    GU_COLOR(238, 244, 250, 255)
-#define UI_COLOR_MUTED    GU_COLOR(132, 151, 171, 255)
-#define UI_COLOR_GREEN    GU_COLOR(78, 207, 151, 255)
+#define UI_COLOR_BG       GU_RGBA(7, 12, 19, 255)
+#define UI_COLOR_PANEL    GU_RGBA(18, 28, 41, 255)
+#define UI_COLOR_PANEL2   GU_RGBA(25, 38, 54, 255)
+#define UI_COLOR_BLUE     GU_RGBA(0, 145, 235, 255)
+#define UI_COLOR_WHITE    GU_RGBA(238, 244, 250, 255)
+#define UI_COLOR_MUTED    GU_RGBA(132, 151, 171, 255)
+#define UI_COLOR_GREEN    GU_RGBA(78, 207, 151, 255)
 
 enum {
     UI_HOME = 0,
@@ -102,20 +102,20 @@ static const char *ui_symbols[] = {
 };
 
 static void draw_status_bar(void) {
-    ice_gfx_rect(0, 0, 480, 27, GU_COLOR(12, 19, 28, 255));
+    ice_gfx_rect(0, 0, 480, 27, GU_RGBA(12, 19, 28, 255));
     ice_gfx_text(13, 10, "PSP-ICE", 1, UI_COLOR_WHITE);
     ice_gfx_text(365, 10, "WIFI", 1, UI_COLOR_GREEN);
     ice_gfx_rect(405, 9, 2, 9, UI_COLOR_GREEN);
     ice_gfx_rect(410, 6, 2, 12, UI_COLOR_GREEN);
     ice_gfx_rect(415, 3, 2, 15, UI_COLOR_GREEN);
     ice_gfx_text(431, 10, "BT", 1, UI_COLOR_MUTED);
-    ice_gfx_rect(0, 26, 480, 1, GU_COLOR(35, 50, 66, 255));
+    ice_gfx_rect(0, 26, 480, 1, GU_RGBA(35, 50, 66, 255));
 }
 
 static void draw_media_strip(void) {
-    ice_gfx_rect(0, 226, 480, 46, GU_COLOR(13, 21, 31, 255));
-    ice_gfx_rect(0, 226, 480, 1, GU_COLOR(35, 50, 66, 255));
-    ice_gfx_rect(12, 233, 31, 31, GU_COLOR(0, 93, 160, 255));
+    ice_gfx_rect(0, 226, 480, 46, GU_RGBA(13, 21, 31, 255));
+    ice_gfx_rect(0, 226, 480, 1, GU_RGBA(35, 50, 66, 255));
+    ice_gfx_rect(12, 233, 31, 31, GU_RGBA(0, 93, 160, 255));
     ice_gfx_text(22, 245, "ICE", 1, UI_COLOR_WHITE);
     ice_gfx_text(53, 237, "NOTHING PLAYING", 1, UI_COLOR_WHITE);
     ice_gfx_text(53, 252, "CONNECT YOUR IPHONE", 1, UI_COLOR_MUTED);
@@ -144,12 +144,12 @@ static void draw_home(int selected) {
         y = 76 + row * (tile_h + gap_y);
 
         ice_gfx_rect(x, y, tile_w, tile_h,
-                     i == selected ? GU_COLOR(23, 54, 80, 255) : UI_COLOR_PANEL);
+                     i == selected ? GU_RGBA(23, 54, 80, 255) : UI_COLOR_PANEL);
         if (i == selected) {
             ice_gfx_rect(x, y, tile_w, 3, UI_COLOR_BLUE);
             ice_gfx_rect(x, y, 3, tile_h, UI_COLOR_BLUE);
         } else {
-            ice_gfx_rect(x, y, tile_w, 1, GU_COLOR(34, 49, 65, 255));
+            ice_gfx_rect(x, y, tile_w, 1, GU_RGBA(34, 49, 65, 255));
         }
 
         ice_gfx_rect(x + 10, y + 12, 34, 34,
@@ -174,10 +174,10 @@ static void draw_app_page(int page) {
     ice_gfx_rect(14, 43, 452, 172, UI_COLOR_PANEL);
     ice_gfx_rect(14, 43, 3, 172, UI_COLOR_BLUE);
     ice_gfx_text(30, 58, name, 2, UI_COLOR_WHITE);
-    ice_gfx_rect(30, 83, 420, 1, GU_COLOR(42, 58, 76, 255));
+    ice_gfx_rect(30, 83, 420, 1, GU_RGBA(42, 58, 76, 255));
 
     if (page == UI_MUSIC) {
-        ice_gfx_rect(39, 100, 78, 78, GU_COLOR(0, 93, 160, 255));
+        ice_gfx_rect(39, 100, 78, 78, GU_RGBA(0, 93, 160, 255));
         ice_gfx_text(65, 132, "ICE", 2, UI_COLOR_WHITE);
         ice_gfx_text(137, 112, "NOTHING PLAYING", 2, UI_COLOR_WHITE);
         ice_gfx_text(138, 143, "CONNECT YOUR IPHONE", 1, UI_COLOR_MUTED);
@@ -201,6 +201,8 @@ static void draw_dashboard(const ice_audio_stats_t *stats,
     (void)duplicates;
     (void)reordered;
 
+    ice_gfx_begin();
+
     if (page != UI_HOME) {
         draw_app_page(page);
         ice_gfx_end();
@@ -214,7 +216,7 @@ static void draw_dashboard(const ice_audio_stats_t *stats,
         snprintf(value, sizeof(value), "LINK LOSS %u.%u%%",
                  loss_tenths / 10, loss_tenths % 10);
         ice_gfx_text(330, 211, value, 1,
-                     lost ? GU_COLOR(255, 190, 90, 255) : UI_COLOR_GREEN);
+                     lost ? GU_RGBA(255, 190, 90, 255) : UI_COLOR_GREEN);
     }
 
     ice_gfx_end();
