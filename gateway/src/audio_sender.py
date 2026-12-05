@@ -50,8 +50,11 @@ def main() -> None:
 
     total_packets = math.ceil(args.seconds / PACKET_DURATION)
     phase = 0.0
-    sequence = 0
+    # Derive the initial sequence from the host's monotonic clock so a new
+    # sender process does not restart at zero while the PSP is still tracking
+    # the previous stream. The value advances at the same packet rate.
     deadline = time.monotonic()
+    sequence = int(deadline / PACKET_DURATION) & 0xFFFFFFFF
 
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         destination = (args.host, args.port)
