@@ -90,7 +90,8 @@ enum {
     UI_PHONE,
     UI_MAPS,
     UI_APPS,
-    UI_SETTINGS
+    UI_SETTINGS,
+    UI_DIAGNOSTICS
 };
 
 static const char *ui_names[] = {
@@ -191,17 +192,60 @@ static void draw_app_page(int page) {
     draw_media_strip();
 }
 
+static void draw_diagnostics(const ice_audio_stats_t *stats,
+                             unsigned int lost, unsigned int expected,
+                             unsigned int duplicates, unsigned int reordered) {
+    char left[48];
+    char right[48];
+    unsigned int loss_tenths = expected ? (lost * 1000U) / expected : 0;
+
+    draw_status_bar();
+    ice_gfx_rect(14, 40, 452, 174, UI_COLOR_PANEL);
+    ice_gfx_rect(14, 40, 3, 174, UI_COLOR_BLUE);
+    ice_gfx_text(28, 51, "AUDIO DIAGNOSTICS", 2, UI_COLOR_WHITE);
+    ice_gfx_rect(28, 78, 420, 1, GU_RGBA(42, 58, 76, 255));
+
+    snprintf(left, sizeof(left), "RX       %u", stats->packets_received);
+    snprintf(right, sizeof(right), "PLAYED   %u", stats->packets_played);
+    ice_gfx_text(28, 91, left, 1, UI_COLOR_WHITE);
+    ice_gfx_text(250, 91, right, 1, UI_COLOR_WHITE);
+
+    snprintf(left, sizeof(left), "Q DROPS  %u", stats->packets_dropped);
+    snprintf(right, sizeof(right), "PLAY ERR %u", stats->playback_errors);
+    ice_gfx_text(28, 119, left, 1,
+                 stats->packets_dropped ? GU_RGBA(255, 190, 90, 255) : UI_COLOR_WHITE);
+    ice_gfx_text(250, 119, right, 1,
+                 stats->playback_errors ? GU_RGBA(255, 120, 120, 255) : UI_COLOR_WHITE);
+
+    snprintf(left, sizeof(left), "QUEUE    %u / 16", stats->queue_depth);
+    snprintf(right, sizeof(right), "SEQ LOSS %u.%u%%",
+             loss_tenths / 10, loss_tenths % 10);
+    ice_gfx_text(28, 147, left, 1, UI_COLOR_WHITE);
+    ice_gfx_text(250, 147, right, 1,
+                 lost ? GU_RGBA(255, 190, 90, 255) : UI_COLOR_GREEN);
+
+    snprintf(left, sizeof(left), "DUP      %u", duplicates);
+    snprintf(right, sizeof(right), "REORDER  %u", reordered);
+    ice_gfx_text(28, 175, left, 1, UI_COLOR_MUTED);
+    ice_gfx_text(250, 175, right, 1, UI_COLOR_MUTED);
+
+    ice_gfx_text(28, 198, "O BACK TO HOME", 1, UI_COLOR_MUTED);
+    draw_media_strip();
+}
+
 static void draw_dashboard(const ice_audio_stats_t *stats,
                            unsigned int lost, unsigned int expected,
                            unsigned int duplicates, unsigned int reordered,
                            int page, int selected) {
     char value[32];
     unsigned int loss_tenths = expected ? (lost * 1000U) / expected : 0;
-    (void)stats;
-    (void)duplicates;
-    (void)reordered;
-
     ice_gfx_begin();
+
+    if (page == UI_DIAGNOSTICS) {
+        draw_diagnostics(stats, lost, expected, duplicates, reordered);
+        ice_gfx_end();
+        return;
+    }
 
     if (page != UI_HOME) {
         draw_app_page(page);
@@ -210,6 +254,7 @@ static void draw_dashboard(const ice_audio_stats_t *stats,
     }
 
     draw_home(selected);
+    ice_gfx_text(15, 211, "SELECT: AUDIO STATS", 1, UI_COLOR_MUTED);
 
     /* Small live link-health line, kept subtle like an OEM status readout. */
     if (expected) {
@@ -382,7 +427,9 @@ int main(void) {
         {
             uint32_t pressed = pad.Buttons & ~previous_buttons;
             if (ui_page == UI_HOME) {
-                if (pressed & PSP_CTRL_LEFT) {
+                if (pressed & PSP_CTRL_SELECT) {
+                    ui_page = UI_DIAGNOSTICS;
+                } else if (pressed & PSP_CTRL_LEFT) {
                     if (ui_selected % 3 > 0) ui_selected--;
                 } else if (pressed & PSP_CTRL_RIGHT) {
                     if (ui_selected % 3 < 2) ui_selected++;
@@ -393,7 +440,8 @@ int main(void) {
                 } else if (pressed & PSP_CTRL_CROSS) {
                     ui_page = ui_selected + 1;
                 }
-            } else if (pressed & PSP_CTRL_CIRCLE) {
+            } else if ((pressed & PSP_CTRL_CIRCLE) ||
+                       (ui_page == UI_DIAGNOSTICS && (pressed & PSP_CTRL_SELECT))) {
                 ui_page = UI_HOME;
             }
             previous_buttons = pad.Buttons;
