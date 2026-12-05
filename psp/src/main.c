@@ -19,6 +19,7 @@ PSP_MAIN_THREAD_ATTR(PSP_THREAD_ATTR_USER | PSP_THREAD_ATTR_VFPU);
 #define GATEWAY_PORT 39000
 #define PACKET_SIZE 64
 #define INPUT_INTERVAL_US 33333
+#define AUDIO_RX_BATCH_LIMIT 32
 
 /* UDP broadcast lets the gateway on the DHCP-assigned local network receive
  * packets without requiring its address to be hard-coded on the PSP. */
@@ -194,7 +195,13 @@ static void draw_app_page(int page) {
 
 static void draw_diagnostics(const ice_audio_stats_t *stats,
                              unsigned int lost, unsigned int expected,
-                             unsigned int duplicates, unsigned int reordered) {
+                             unsigned int duplicates, unsigned int reordered,
+                             unsigned int udp_datagrams,
+                             unsigned int valid_audio_datagrams,
+                             unsigned int invalid_datagrams,
+                             unsigned int queue_errors,
+                             unsigned int max_receive_batch,
+                             unsigned int receive_batch_limit_hits) {
     char left[48];
     char right[48];
     unsigned int loss_tenths = expected ? (lost * 1000U) / expected : 0;
@@ -205,44 +212,67 @@ static void draw_diagnostics(const ice_audio_stats_t *stats,
     ice_gfx_text(28, 51, "AUDIO DIAGNOSTICS", 2, UI_COLOR_WHITE);
     ice_gfx_rect(28, 78, 420, 1, GU_RGBA(42, 58, 76, 255));
 
-    snprintf(left, sizeof(left), "RX       %u", stats->packets_received);
-    snprintf(right, sizeof(right), "PLAYED   %u", stats->packets_played);
-    ice_gfx_text(28, 91, left, 1, UI_COLOR_WHITE);
-    ice_gfx_text(250, 91, right, 1, UI_COLOR_WHITE);
+    snprintf(left, sizeof(left), "UDP RX   %u", udp_datagrams);
+    snprintf(right, sizeof(right), "VALID    %u", valid_audio_datagrams);
+    ice_gfx_text(28, 86, left, 1, UI_COLOR_WHITE);
+    ice_gfx_text(250, 86, right, 1, UI_COLOR_WHITE);
 
-    snprintf(left, sizeof(left), "Q DROPS  %u", stats->packets_dropped);
+    snprintf(left, sizeof(left), "INVALID  %u", invalid_datagrams);
+    snprintf(right, sizeof(right), "Q ERR    %u", queue_errors);
+    ice_gfx_text(28, 106, left, 1,
+                 invalid_datagrams ? GU_RGBA(255, 190, 90, 255) : UI_COLOR_WHITE);
+    ice_gfx_text(250, 106, right, 1,
+                 queue_errors ? GU_RGBA(255, 120, 120, 255) : UI_COLOR_WHITE);
+
+    snprintf(left, sizeof(left), "RX/QUEUE %u", stats->packets_received);
+    snprintf(right, sizeof(right), "PLAYED   %u", stats->packets_played);
+    ice_gfx_text(28, 126, left, 1, UI_COLOR_WHITE);
+    ice_gfx_text(250, 126, right, 1, UI_COLOR_WHITE);
+
+    snprintf(left, sizeof(left), "Q DROP   %u", stats->packets_dropped);
     snprintf(right, sizeof(right), "PLAY ERR %u", stats->playback_errors);
-    ice_gfx_text(28, 119, left, 1,
+    ice_gfx_text(28, 146, left, 1,
                  stats->packets_dropped ? GU_RGBA(255, 190, 90, 255) : UI_COLOR_WHITE);
-    ice_gfx_text(250, 119, right, 1,
+    ice_gfx_text(250, 146, right, 1,
                  stats->playback_errors ? GU_RGBA(255, 120, 120, 255) : UI_COLOR_WHITE);
 
-    snprintf(left, sizeof(left), "QUEUE    %u / 16", stats->queue_depth);
-    snprintf(right, sizeof(right), "SEQ LOSS %u.%u%%",
+    snprintf(left, sizeof(left), "QUEUE    %u/16", stats->queue_depth);
+    snprintf(right, sizeof(right), "LOSS     %u.%u%%",
              loss_tenths / 10, loss_tenths % 10);
-    ice_gfx_text(28, 147, left, 1, UI_COLOR_WHITE);
-    ice_gfx_text(250, 147, right, 1,
+    ice_gfx_text(28, 166, left, 1, UI_COLOR_WHITE);
+    ice_gfx_text(250, 166, right, 1,
                  lost ? GU_RGBA(255, 190, 90, 255) : UI_COLOR_GREEN);
 
-    snprintf(left, sizeof(left), "DUP      %u", duplicates);
-    snprintf(right, sizeof(right), "REORDER  %u", reordered);
-    ice_gfx_text(28, 175, left, 1, UI_COLOR_MUTED);
-    ice_gfx_text(250, 175, right, 1, UI_COLOR_MUTED);
+    snprintf(left, sizeof(left), "DUP %u  REORD %u", duplicates, reordered);
+    snprintf(right, sizeof(right), "MAX BATCH %u", max_receive_batch);
+    ice_gfx_text(28, 186, left, 1, UI_COLOR_MUTED);
+    ice_gfx_text(250, 186, right, 1, UI_COLOR_MUTED);
 
-    ice_gfx_text(28, 198, "O BACK TO HOME", 1, UI_COLOR_MUTED);
+    snprintf(left, sizeof(left), "BATCH LIMIT HITS %u", receive_batch_limit_hits);
+    ice_gfx_text(28, 204, left, 1,
+                 receive_batch_limit_hits ? GU_RGBA(255, 190, 90, 255) : UI_COLOR_MUTED);
+    ice_gfx_text(250, 204, "O BACK", 1, UI_COLOR_MUTED);
     draw_media_strip();
 }
 
 static void draw_dashboard(const ice_audio_stats_t *stats,
                            unsigned int lost, unsigned int expected,
                            unsigned int duplicates, unsigned int reordered,
+                           unsigned int udp_datagrams,
+                           unsigned int valid_audio_datagrams,
+                           unsigned int invalid_datagrams,
+                           unsigned int queue_errors,
+                           unsigned int max_receive_batch,
+                           unsigned int receive_batch_limit_hits,
                            int page, int selected) {
     char value[32];
     unsigned int loss_tenths = expected ? (lost * 1000U) / expected : 0;
     ice_gfx_begin();
 
     if (page == UI_DIAGNOSTICS) {
-        draw_diagnostics(stats, lost, expected, duplicates, reordered);
+        draw_diagnostics(stats, lost, expected, duplicates, reordered,
+                         udp_datagrams, valid_audio_datagrams, invalid_datagrams,
+                         queue_errors, max_receive_batch, receive_batch_limit_hits);
         ice_gfx_end();
         return;
     }
@@ -276,6 +306,12 @@ int main(void) {
     unsigned int audio_packets_expected = 0;
     unsigned int audio_duplicates = 0;
     unsigned int audio_out_of_order = 0;
+    unsigned int udp_datagrams_received = 0;
+    unsigned int valid_audio_datagrams = 0;
+    unsigned int invalid_datagrams = 0;
+    unsigned int audio_queue_errors = 0;
+    unsigned int max_receive_batch = 0;
+    unsigned int receive_batch_limit_hits = 0;
     int audio_sequence_initialized = 0;
     uint8_t packet[PACKET_SIZE];
     uint8_t audio_packet[1200];
@@ -363,9 +399,18 @@ int main(void) {
          * packet per controller tick would lose most of the stream. */
         {
             int packets_read = 0;
-            do {
+
+            /* Bound each drain so a burst cannot starve input/UI processing. */
+            while (packets_read < AUDIO_RX_BATCH_LIMIT) {
+                int valid_packet = 0;
+
                 received = ice_net_receive(sock, audio_packet,
                                            sizeof(audio_packet), 0);
+                if (received <= 0) break;
+
+                packets_read++;
+                udp_datagrams_received++;
+
                 if (received >= 14 &&
                     memcmp(audio_packet, PSP_ICE_MAGIC, 4) == 0 &&
                     audio_packet[4] == PSP_ICE_VERSION &&
@@ -381,6 +426,8 @@ int main(void) {
                             (uint32_t)audio_packet[11];
 
                         int accept_audio_packet = 0;
+                        valid_packet = 1;
+                        valid_audio_datagrams++;
 
                         /* Track sequence numbers and reject packets that have
                          * already arrived or are older than the newest packet.
@@ -411,13 +458,22 @@ int main(void) {
                         }
 
                         /* Never enqueue duplicates or stale/out-of-order audio. */
-                        if (accept_audio_packet) {
-                            ice_audio_queue(audio_packet + 14, payload_len);
+                        if (accept_audio_packet &&
+                            ice_audio_queue(audio_packet + 14, payload_len) < 0) {
+                            audio_queue_errors++;
                         }
                     }
                 }
-                packets_read++;
-            } while (received > 0 && packets_read < 8);
+
+                if (!valid_packet) invalid_datagrams++;
+            }
+
+            if ((unsigned int)packets_read > max_receive_batch) {
+                max_receive_batch = (unsigned int)packets_read;
+            }
+            if (packets_read == AUDIO_RX_BATCH_LIMIT && received > 0) {
+                receive_batch_limit_hits++;
+            }
         }
 
         sceCtrlReadBufferPositive(&pad, 1);
@@ -458,7 +514,10 @@ int main(void) {
         ice_audio_get_stats(&audio_stats);
         draw_dashboard(&audio_stats, audio_packets_lost,
                        audio_packets_expected, audio_duplicates,
-                       audio_out_of_order, ui_page, ui_selected);
+                       audio_out_of_order, udp_datagrams_received,
+                       valid_audio_datagrams, invalid_datagrams,
+                       audio_queue_errors, max_receive_batch,
+                       receive_batch_limit_hits, ui_page, ui_selected);
         sceKernelDelayThread(INPUT_INTERVAL_US);
     }
 
