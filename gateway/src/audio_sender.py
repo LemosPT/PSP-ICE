@@ -3,6 +3,7 @@
 
 import argparse
 import math
+from pathlib import Path
 import shutil
 import socket
 import struct
@@ -41,11 +42,12 @@ def start_ffmpeg(path: str) -> subprocess.Popen:
     if shutil.which("ffmpeg") is None:
         raise RuntimeError("ffmpeg was not found; install it with: sudo apt install ffmpeg")
 
+    input_path = str(Path(path).expanduser())
     command = [
         "ffmpeg",
         "-nostdin",
         "-v", "error",
-        "-i", path,
+        "-i", input_path,
         "-f", "s16le",
         "-acodec", "pcm_s16le",
         "-ar", str(SAMPLE_RATE),
@@ -76,11 +78,6 @@ def main() -> None:
         if args.seconds <= 0:
             parser.error("seconds must be positive")
 
-    # Derive the initial sequence from the host's monotonic clock so a new
-    # sender process does not restart at zero while the PSP is still tracking
-    # the previous stream.
-    deadline = time.monotonic()
-    sequence = int(deadline / PACKET_DURATION) & 0xFFFFFFFF
     phase = 0.0
     sent_packets = 0
     decoder = None
@@ -92,6 +89,11 @@ def main() -> None:
             source = "file " + args.file
         else:
             source = f"{args.frequency:g} Hz test tone"
+
+        # Start the packet clock after FFmpeg startup so initialization time
+        # cannot cause the first packets to be sent in a burst.
+        deadline = time.monotonic()
+        sequence = int(deadline / PACKET_DURATION) & 0xFFFFFFFF
 
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             destination = (args.host, args.port)
