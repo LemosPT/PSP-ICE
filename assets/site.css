@@ -87,3 +87,14 @@ h1,h2,h3,.brand{font-family:var(--display);font-optical-sizing:auto}
 .muted{color:#9aa8b6}
 .architecture-card p,.prototype-main>p,.roadmap-content p,.doc-group>p:not(.eyebrow){color:#aab7c3}
 @media(hover:hover){.architecture-card,.prototype-main,.prototype-side,.docs-banner{transition:border-color .25s,transform .25s,box-shadow .25s}.architecture-card:hover{border-color:#4b83b6;transform:translateY(-3px);box-shadow:0 16px 38px #05090d55}}
+
+
+/* PSP-ICE brand assets */
+.brand{display:flex;align-items:center;min-width:145px}
+.brand-wordmark{display:block;width:142px;height:auto;object-fit:contain}
+.footer-wordmark{width:112px}
+.brand-emblem{position:absolute;z-index:0;right:4%;top:50%;width:min(48%,390px);aspect-ratio:1;transform:translateY(-53%);opacity:.2;filter:drop-shadow(0 0 28px #00bfff55);pointer-events:none}
+.brand-emblem img{width:100%;height:100%;object-fit:contain}
+.device{position:relative;z-index:1}
+.stage-label,.stage-caption,.stage-index{position:relative;z-index:2}
+@media(max-width:720px){.brand-wordmark{width:126px}.brand{min-width:130px}.brand-emblem{width:70%;right:0;top:42%;opacity:.14}}
