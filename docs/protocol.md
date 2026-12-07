@@ -4,8 +4,9 @@
 
 The PSP-ICE protocol is the platform-independent UDP wire format intended for communication between the future iPhone companion app (host) and the PSP client. The PC/Linux gateway is currently a development and test peer.
 
-- **Implemented:** v1 packet header, HELLO/PING/PONG test messages, PSP input-state transmission, and PCM audio receive/playback.
-- **Tested:** PC-to-PC protocol round trip and development-host-to-PSP PCM playback, including a test using the iPhone Personal Hotspot as the access point.
+- **Implemented:** v1 packet header, HELLO/PING/PONG test messages, PSP input-state transmission, PCM audio reception/playback, sequence filtering and receiver diagnostics.
+- **Recorded test:** MacBook Python tone sender → iPhone Personal Hotspot → PSP audio receiver/playback.
+- **Implemented but hardware validation outstanding:** FFmpeg-backed file streaming, recent PSP diagnostics/receive-loop changes and related UI changes.
 - **Not implemented:** production discovery/pairing, authentication, session ownership, reconnect state machine, iPhone audio sender and end-to-end display transport.
 - **Proposed:** video fragment payload described in [the transport specification](../protocol/specification.md).
 
@@ -31,7 +32,7 @@ The header is defined in `psp/src/main.c` and `gateway/src/protocol.py`; constan
 | Sequence | 4 bytes |
 | Payload length | 2 bytes |
 
-The payload length describes only the bytes following the 14-byte header. The Python codec currently accepts payloads up to 60,000 bytes; this is a Python codec limit, not a demonstrated end-to-end PSP-ICE payload limit. The PSP audio receive buffer is 1,200 bytes and accepts the current 1,038-byte audio datagram; its outbound control/input buffer is smaller.
+The payload length describes only bytes following the 14-byte header. The Python codec accepts payloads up to 60,000 bytes; this is a Python codec limit, not a proven end-to-end PSP payload limit. The PSP uses smaller fixed receive/send buffers and validates the current audio datagram size separately.
 
 ## Channels
 
@@ -51,12 +52,11 @@ The payload length describes only the bytes following the 14-byte header. The Py
 | PONG | 3 | CONTROL | Implemented in Python gateway/client |
 | INPUT_STATE | 10 | INPUT | Implemented by PSP sender and Python decoder |
 | VIDEO_FRAME | 20 | VIDEO | Identifier exists; end-to-end display transport is not implemented |
-| AUDIO_DATA | 30 | AUDIO | Implemented for the PCM test path |
+| AUDIO_DATA | 30 | AUDIO | Implemented for PCM sender/receiver |
 
-## Audio data format (implemented prototype)
+## Audio data format
 
-The current PSP receiver and Python test sender use:
-
+The PSP receiver and Python sender use:
 - Signed 16-bit PCM samples.
 - Little-endian sample byte order.
 - Stereo (2 channels).
@@ -69,13 +69,54 @@ The current PSP receiver and Python test sender use:
 
 The audio payload is raw interleaved PCM only; it has no separate audio-specific header. The outer 32-bit sequence number increments once per datagram.
 
-The PSP receiver accepts AUDIO_DATA packets with an exactly 1,024-byte payload and queues the PCM for playback. The current queue has 16 packet slots (about 92.9 ms) and starts playback after a 4-packet prebuffer (about 23.2 ms).
+The PSP receiver accepts AUDIO_DATA packets with exactly 1,024 payload bytes and validates the full datagram length before sequence handling.
 
-The packet format is implemented in `gateway/src/audio_sender.py`; the receive/playback path is implemented in `psp/src/main.c`, `psp/src/audio/audio.c` and `psp/include/audio.h`.
+### Sequence filtering and loss accounting
 
-**Current diagnostics:** the PSP main loop tracks sequence gaps, duplicate sequence numbers and out-of-order sequence numbers, and displays an estimated loss percentage on the local dashboard. The audio module exposes received/played/dropped packet counts, playback errors and queue depth. Queue state and packet copies are protected by a PSP kernel semaphore mutex; when full, the queue drops its oldest packet and increments the drop counter.
+The receiver:
+1. Accepts the first valid audio sequence number.
+2. Rejects a packet whose sequence equals the last accepted sequence (duplicate).
+3. Accepts a newer sequence and adds any forward gap to the estimated lost-packet count.
+4. Rejects older/stale or out-of-order packets.
+5. Uses unsigned half-range sequence arithmetic so forward progress remains valid across 32-bit wraparound.
 
-**Prototype limitations:** sequence diagnostics do not yet reject duplicates or reorder out-of-order packets before queueing. A dedicated playback-underrun counter is not implemented. Packet size and buffering values are prototype settings, not a final latency or quality guarantee.
+The loss counter is inferred from sequence gaps. It cannot establish whether a missing datagram was lost over Wi-Fi, before reaching the PSP socket, or elsewhere. There is no retransmission or missing-audio recovery.
+
+### PSP buffering and playback
+
+The current PSP implementation:
+- Receives UDP datagrams on port 39000.
+- Drains up to 32 datagrams per main-loop iteration (bounded receive batch).
+- Queues accepted PCM for a separate audio worker thread.
+- Uses 16 packet slots (nominal capacity approximately 92.9 ms).
+- Waits for 4 packets before starting playback (nominal prebuffer approximately 23.2 ms).
+- Plays 256-frame stereo blocks through the PSP audio API.
+- Protects queue state and packet copies with a PSP kernel semaphore mutex.
+- Drops the oldest queued packet when full and increments a drop counter.
+
+The audio module exposes queue-accepted packets, played packets, queue drops, playback errors and current queue depth. A dedicated playback-underrun counter is not currently exposed.
+
+### On-device Audio Diagnostics
+
+Press **SELECT** on the home screen to open the Audio Diagnostics screen. Press **CIRCLE** or **SELECT** to return home.
+
+| Display label | Meaning |
+|---|---|
+| UDP RX | All datagrams read from the UDP socket |
+| VALID | Valid audio datagrams (correct ICE1/audio fields and payload length) |
+| INVALID | Malformed or unexpected datagrams |
+| Q ERR | Accepted packet failed to enter the audio queue |
+| RX/QUEUE | Packets successfully accepted by the audio queue; not raw UDP receives |
+| PLAYED | Packets successfully played |
+| Q DROP | Oldest queued packets discarded because the queue was full |
+| PLAY ERR | Audio output errors |
+| QUEUE | Current queued packets out of 16 |
+| LOSS | Estimated missing sequence numbers from forward gaps |
+| DUP / REORD | Duplicate and stale/out-of-order sequence arrivals |
+| MAX BATCH | Largest receive batch observed in one loop iteration |
+| BATCH LIMIT HITS | Iterations where the 32-packet receive limit was reached while more data was waiting |
+
+These counters help separate socket traffic, valid audio, queue acceptance and playback. They do not prove where network loss occurred or establish that a receive backlog is the root cause.
 
 ## Input-state payload
 
@@ -89,30 +130,9 @@ INPUT_STATE is exactly 4 bytes:
 
 The analog stick is normally centered around 128 on each axis.
 
-### Current PSP button bit assignments
-
-The PSP C implementation in `psp/include/protocol.h` currently assigns these bits:
-
-| Bit | Button |
-|---:|---|
-| 0 | SELECT |
-| 1 | START |
-| 2 | UP |
-| 3 | RIGHT |
-| 4 | DOWN |
-| 5 | LEFT |
-| 6 | L |
-| 7 | R |
-| 8 | TRIANGLE |
-| 9 | CIRCLE |
-| 10 | CROSS |
-| 11 | SQUARE |
-| 12 | HOME |
-| 13 | HOLD |
-
 ### Canonical v1 button mapping
 
-The Python gateway constants have been aligned with the PSP C assignments. The shared v1 mapping is:
+The Python gateway constants are aligned with the PSP C assignments:
 
 | Bit | Button |
 |---:|---|
@@ -131,34 +151,26 @@ The Python gateway constants have been aligned with the PSP C assignments. The s
 | 12 | HOME |
 | 13 | HOLD |
 
-A Python regression test checks the key shared assignments and diagnostic names. Keep `gateway/src/protocol.py` and `psp/include/protocol.h` synchronized when changing this mapping.
+A Python regression test checks key shared assignments and diagnostic names. Keep `gateway/src/protocol.py` and `psp/include/protocol.h` synchronized when changing this mapping.
 
 ## Display transport
 
 The UI target is the PSP's native 480×272 display. The companion app is intended to own UI state and provide display data to the PSP. The exact representation (full frames, dirty rectangles, tiles or another compact update format) remains to be benchmarked on real PSP hardware.
 
-The detailed RGB565 video-fragment design in `protocol/specification.md` is a proposal, not a completed receiver implementation.
+The detailed RGB565 video-fragment design in [the transport specification](../protocol/specification.md) is a proposal, not a completed receiver implementation.
 
 ## Current network behaviour
 
 - The PSP client binds UDP port 39000.
-- The PSP currently sends HELLO and INPUT_STATE packets to `255.255.255.255:39000` (limited IPv4 broadcast).
+- The PSP sends HELLO and INPUT_STATE packets to `255.255.255.255:39000` (limited IPv4 broadcast).
 - The Python gateway listens on the configured address (default `0.0.0.0:39000`) and can receive those packets when the local network forwards broadcast traffic.
-- The Python PCM test sender sends AUDIO_DATA directly to a manually supplied PSP IP address.
+- The Python audio sender sends AUDIO_DATA directly to a manually supplied PSP IP address.
 - No completed discovery, pairing, capability negotiation, authentication or reconnect state machine exists.
 
-Do not assume broadcast behaves identically on every access point or phone hotspot. A manual-address/pairing fallback and a defined connection lifecycle are still required.
+Broadcast behaviour varies across access points and phone hotspots. A manual-address/pairing fallback and a defined connection lifecycle remain required.
 
-## Transport requirements and future work
+## Compatibility and future work
 
-- UDP does not guarantee delivery, ordering or retransmission.
-- Keep display updates, input events, session traffic and audio logically separate.
-- Drop stale display frames rather than allowing a backlog to increase latency.
-- Make input/session handling responsive and resilient to packet loss.
-- Add sequence handling, bounds checks and payload validation before trusting received packets.
-- Measure real PSP Wi-Fi throughput and latency before choosing frame encoding, bitrate or refresh rate.
-- Define pairing, session ownership, reconnect behaviour and capability negotiation before companion-app integration.
+UDP does not guarantee delivery, ordering or retransmission. Keep display updates, input events, session traffic and audio logically separate. Measure real PSP Wi-Fi throughput and latency before choosing display encoding, bitrate or refresh rate.
 
-## Compatibility
-
-The wire protocol must remain implementable in PSP homebrew C and iOS companion-app code. Avoid platform-specific structs or native memory layouts on the wire. Serialize fields explicitly and define byte order and lengths. Changes that alter an existing binary structure or message interpretation should increment the protocol version rather than silently changing v1.
+The wire protocol must remain implementable in PSP homebrew C and iOS companion-app code. Serialize fields explicitly and define byte order and lengths. Changes that alter an existing binary structure or message interpretation should increment the protocol version rather than silently changing v1.

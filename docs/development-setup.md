@@ -1,38 +1,38 @@
 # Development Setup
 
-This guide takes a developer from a fresh checkout to the current PC-side protocol tests and PSP audio prototype. It describes the repository as it exists today; it does not set up the future iPhone companion app.
+This guide takes a developer from a fresh checkout to the current PC-side protocol tests and PSP audio prototype. It does not set up the future iPhone companion app.
 
 ## 1. What you need
 
-### For gateway and protocol tests
-
+### Gateway and protocol tests
 - Git
 - Python 3.10 or newer
-- A host running Linux, macOS or Windows
+- Linux, macOS or Windows
 - Two devices on the same reachable local network for a two-device test (or one device for loopback)
 
-The Python gateway and test tools currently use only the Python standard library; no third-party packages are required.
+The protocol tools and generated-tone sender use Python standard-library modules.
 
-### For PSP builds and hardware tests
-
-- A Sony PSP-2000-family device (the initial hardware target is PSP-2004)
-- Custom firmware capable of running homebrew (the project targets ARK-4/ARK-5)
-- A Linux development host with PSPDEV/PSPSDK installed
-- A USB connection or Memory Stick reader to copy the built EBOOT to the PSP
+### PSP build and hardware tests
+- Sony PSP-2000-family device (initial target PSP-2004)
+- Custom firmware capable of running homebrew (project target: ARK-4/ARK-5)
+- Linux development host with PSPDEV/PSPSDK
+- USB connection or Memory Stick reader
 - Wi-Fi access point or phone hotspot reachable by the PSP and development host
 
-The final in-car installation is not intended to require the PC/Linux gateway. It is a development and test tool.
+### File streaming (optional)
+- FFmpeg installed on the computer running the audio sender.
+- Supported input formats depend on the installed FFmpeg build (for example MP3, WAV and FLAC).
+
+The final in-car installation is not intended to require the PC/Linux gateway.
 
 ## 2. Get the source
-
-Clone the repository and enter it:
 
 ```bash
 git clone https://github.com/LemosPT/PSP-ICE.git
 cd PSP-ICE
 ```
 
-If you already have a checkout, update it with:
+Update an existing checkout:
 
 ```bash
 git pull --rebase
@@ -46,17 +46,15 @@ From the repository root:
 python3 tools/test_protocol.py
 ```
 
-A successful run currently prints:
+A successful run prints:
 
 ```text
 PSP-ICE protocol tests: PASS
 ```
 
-This tests the Python packet codec. It does not test PSP hardware, Wi-Fi behaviour or the audio playback path.
+This tests the Python packet codec and selected shared protocol constants. It does not test PSP hardware, Wi-Fi behaviour or audio playback.
 
 ## 4. Run a PC-to-PC UDP test
-
-Choose one computer as the gateway/server.
 
 On PC A:
 
@@ -70,21 +68,15 @@ On PC B, replace `PC_A_IP` with PC A's LAN address:
 python3 tools/test_client.py PC_A_IP --port 39000
 ```
 
-The client sends HELLO, expects a PONG, then performs five PING/PONG round trips by default and prints the measured RTT.
+The client sends HELLO, expects PONG, then performs five PING/PONG round trips by default and prints RTT.
 
-For a same-computer loopback test, open two terminals. Run the server in the first:
-
-```bash
-python3 gateway/src/server.py
-```
-
-Then run the client in the second:
+For loopback, run the server in one terminal and this in another:
 
 ```bash
 python3 tools/test_client.py 127.0.0.1
 ```
 
-If the server receives nothing, check that both devices are on the same network, that PC A's firewall permits inbound UDP port 39000, and that the address supplied to the client is correct. On a Linux host using UFW, the corresponding rule is:
+If the server receives nothing, check that both devices are on the same network, PC A's firewall permits inbound UDP port 39000, and the client address is correct. On Linux with UFW:
 
 ```bash
 sudo ufw allow 39000/udp
@@ -92,7 +84,7 @@ sudo ufw allow 39000/udp
 
 ## 5. Build the PSP client
 
-The current documented build environment is Linux with PSPDEV installed at `/usr/local/pspdev`. Set the toolchain environment in the shell:
+The documented build environment is Linux with PSPDEV installed at `/usr/local/pspdev`. Set:
 
 ```bash
 export PSPDEV=/usr/local/pspdev
@@ -100,14 +92,14 @@ export PSPSDK="$PSPDEV/psp/sdk"
 export PATH="$PSPDEV/bin:$PATH"
 ```
 
-Check that the compiler and SDK configuration tool are available:
+Check the toolchain:
 
 ```bash
 command -v psp-gcc
 psp-config --pspsdk-path
 ```
 
-Build from the PSP project directory:
+Build:
 
 ```bash
 cd psp
@@ -115,72 +107,91 @@ make clean
 make
 ```
 
-The Makefile produces `EBOOT.PBP`. On the PSP Memory Stick, create a folder such as:
+Copy `psp/EBOOT.PBP` to `PSP/GAME/PSP-ICE/EBOOT.PBP` on the Memory Stick, safely eject it and launch PSP-ICE from the PSP Game menu.
 
-```text
-PSP/GAME/PSP-ICE/
-```
+If the compiler or SDK tools cannot be be found, verify the PSPDEV installation and exported paths.
 
-Copy `psp/EBOOT.PBP` into that folder. Safely eject the Memory Stick and launch **PSP ICE (In Car Entertainment)** from the PSP Game menu.
+## 6. Test PSP networking and input
 
-If `psp-gcc` or `psp-config` cannot be found, check that PSPDEV is installed and that the exported paths match its actual installation location.
-
-## 6. Test the PSP network/input client
-
-1. Connect the PSP to the same local network as the development host.
-2. Start the gateway on the development host:
+1. Connect the PSP and development host to the same local network.
+2. Start the gateway:
 
    ```bash
    python3 gateway/src/server.py --host 0.0.0.0 --port 39000
    ```
 
-3. Launch PSP-ICE on the PSP and use the PSP network connection dialog to join the access point.
-4. Watch the gateway terminal for received HELLO/input packets.
+3. Launch PSP-ICE and join the access point through the PSP network dialog.
+4. Watch the gateway terminal for HELLO/input packets.
 
-**Current implementation detail:** the PSP client currently sends its HELLO and input datagrams to `255.255.255.255:39000` (limited broadcast). Broadcast forwarding varies by network and access point. This is not a completed discovery/pairing system. If the gateway does not receive those packets, verify that the local network permits client broadcast traffic; do not assume the current code can be configured with a gateway IP from the PSP UI.
+The PSP sends HELLO and INPUT_STATE to `255.255.255.255:39000` (limited broadcast). Broadcast forwarding varies by network and access point. This is not a completed discovery/pairing system, and the PSP UI does not currently provide a configurable gateway address.
 
-## 7. Send a test tone to the PSP
+## 7. Send a generated test tone
 
-This test exercises the current audio receive/playback path. It does not stream audio from the iPhone.
-
-1. Connect both the PSP and the computer running the sender to the same local network. The project's recorded hotspot test used the iPhone as the access point, with both the PSP and MacBook connected to it.
-2. Find the PSP's current IPv4 address in its network connection details.
-3. Keep PSP volume and car stereo volume low before starting.
+1. Connect the PSP and sender computer to the same local network.
+2. Find the PSP's IPv4 address in its network connection details.
+3. Keep PSP and car volume low.
 4. From the repository root, run:
 
    ```bash
    python3 gateway/src/audio_sender.py PSP_IP
    ```
 
-   For example:
-
-   ```bash
-   python3 gateway/src/audio_sender.py 192.168.1.84
-   ```
-
-The sender generates a 440 Hz stereo test tone for 15 seconds by default. Optional parameters:
+The default is a 440 Hz stereo tone for 15 seconds. Options:
 
 ```bash
 python3 gateway/src/audio_sender.py --help
 python3 gateway/src/audio_sender.py PSP_IP --frequency 440 --amplitude 5000 --seconds 15
 ```
 
-The sender targets the manually supplied PSP IP at UDP port 39000. The PSP receives the PCM packets and plays them through its 3.5 mm headphone output. Connect that output to the car stereo AUX input if testing the complete physical audio route.
+The sender targets the supplied PSP IP at UDP port 39000. The PSP plays received PCM through its 3.5 mm headphone output. Connect that output to the car AUX input when testing the physical route. Start at low volume and increase gradually.
 
-Start at low volume and increase gradually. Avoid maximum-volume testing.
+## 8. Stream an audio file (FFmpeg)
 
-## 8. Current limitations and troubleshooting
+Install FFmpeg on the sender computer. On Debian/Ubuntu:
+
+```bash
+sudo apt install ffmpeg
+```
+
+Then run from the repository root:
+
+```bash
+python3 gateway/src/audio_sender.py PSP_IP --file music.mp3
+```
+
+Replace the filename with a local input supported by your FFmpeg build. The sender decodes to 44,100 Hz, stereo, signed 16-bit little-endian PCM and transmits the same fixed 1,024-byte audio payload used by the PSP receiver.
+
+File mode runs until FFmpeg reaches the end of the input. The final partial packet is padded to the fixed packet size. The sender's file-decoding feature is implemented, but physical PSP playback of file mode still needs a recorded hardware test.
+
+The recorded hotspot test used an iPhone Personal Hotspot as the access point, with the MacBook as sender and the PSP as receiver. The iPhone was not the audio sender.
+
+## 9. Use the PSP Audio Diagnostics screen
+
+From the PSP home screen, press **SELECT** to open Audio Diagnostics. Press **CIRCLE** or **SELECT** to return.
+
+Useful fields:
+- **UDP RX:** all datagrams read from the socket.
+- **VALID / INVALID:** valid audio datagrams versus malformed/unexpected datagrams.
+- **RX/QUEUE:** packets accepted by the audio queue; not raw UDP receives.
+- **PLAYED / Q DROP / PLAY ERR / QUEUE:** playback and queue state.
+- **LOSS / DUP / REORD:** sequence-gap estimate, duplicate arrivals and stale/out-of-order arrivals.
+- **MAX BATCH / BATCH LIMIT HITS:** largest receive batch and how often the 32-packet drain limit was reached while more data was waiting.
+
+Compare counters during a repeatable stream. These metrics help narrow down whether traffic reaches the socket, passes validation, enters the queue and plays. They do not prove where a missing packet was lost or identify a root cause by themselves. A dedicated playback-underrun counter is not currently exposed.
+
+## 10. Current limitations and troubleshooting
 
 - The iPhone companion app and iPhone-originated audio sender are not implemented.
-- The Python audio sender generates a synthetic test tone; it is not a music player or Spotify integration.
-- PSP-side discovery, pairing, session management and reconnect behaviour are not complete.
-- The PSP currently uses broadcast for its outbound control/input packets, while the Python audio sender requires the PSP's IP address.
-- The PSP display/UI streaming path is not a completed end-to-end feature.
-- The PSP source tracks audio sequence gaps, duplicates and out-of-order datagrams; the dashboard displays estimated packet loss. These counters do not yet drive packet rejection/reordering, and a dedicated playback-underrun counter is not implemented.
-- The audio queue uses a PSP kernel semaphore mutex. Queue overflow drops the oldest queued packet and increments a drop counter; physical-device stress testing is still needed.
-- The local PSP dashboard is a source-level scaffold with placeholder app pages and a static media strip, not the phone-driven UI/display transport.
-- If audio crackles, first test close to the access point and then investigate packet loss and queue behaviour.
-- If the PSP cannot connect, confirm that the access point supports the PSP's Wi-Fi requirements and that the PSP can obtain an IP address.
-- If the gateway receives no PSP input, check host firewall rules and broadcast behaviour on the local network.
+- The Python sender is a development tool, not a Spotify integration or general iPhone audio capture path.
+- PSP-side discovery, pairing, session management and reconnect behaviour are incomplete.
+- The PSP uses limited broadcast for outbound HELLO/input; the audio sender requires a manually supplied PSP IP.
+- The PSP display is a local scaffold; phone-driven UI transport is not implemented.
+- Duplicate and stale/out-of-order audio packets are filtered; forward sequence gaps are counted, but missing audio is not retransmitted or recovered.
+- The audio queue has 16 slots and a 4-packet prebuffer. Queue overflow drops the oldest queued packet.
+- The latest receive-loop and UI changes still need a full PSP build and physical regression test. FFmpeg file-mode playback also needs hardware verification.
+- If audio crackles, inspect Audio Diagnostics and compare UDP RX, VALID, RX/QUEUE, PLAYED, Q DROP, LOSS and BATCH LIMIT HITS. Test close to the access point before drawing conclusions.
+- If the PSP cannot connect, confirm that the access point supports its Wi-Fi requirements and that it obtains an IP address.
+- If the gateway receives no input, check host firewall rules and broadcast behaviour.
+- If `make` cannot find the compiler, verify `PSPDEV`, `PSPSDK` and `PATH`.
 
-For packet fields and implementation caveats, see [Protocol](protocol.md). For the system's intended final topology, see [Architecture](architecture.md).
+For packet fields and implementation caveats, see [Protocol](protocol.md). For system roles and boundaries, see [Architecture](architecture.md).

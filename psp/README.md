@@ -10,7 +10,7 @@ Requirements:
 - PSP SDK / PSPSDK installed.
 - `psp-gcc`, `make` and the PSP toolchain available in `PATH`.
 
-The current documented build environment is Linux with PSPDEV installed at `/usr/local/pspdev`. Set:
+The documented build environment is Linux with PSPDEV installed at `/usr/local/pspdev`. Set:
 
 ```bash
 export PSPDEV=/usr/local/pspdev
@@ -26,13 +26,7 @@ make clean
 make
 ```
 
-The build produces `EBOOT.PBP`. Copy it to a folder such as:
-
-```text
-PSP/GAME/PSP-ICE/EBOOT.PBP
-```
-
-Then launch it from the PSP home screen.
+The build produces `EBOOT.PBP`. Copy it to `PSP/GAME/PSP-ICE/EBOOT.PBP` on the Memory Stick and launch it from the PSP home screen.
 
 For the complete host setup, PC protocol tests and hardware audio test, see [Development Setup](../docs/development-setup.md).
 
@@ -40,44 +34,50 @@ For the complete host setup, PC protocol tests and hardware audio test, see [Dev
 
 - Connects to Wi-Fi using the PSP network APIs.
 - Opens and binds a UDP socket on port 39000.
-- Sends PSP controller state over the PSP-ICE input channel.
-- Sends its initial HELLO packet.
-- Receives AUDIO_DATA UDP packets.
-- Validates the expected 1,024-byte PCM payload.
-- Queues audio for a separate playback thread.
-- Plays 44.1 kHz, stereo, signed 16-bit PCM through the PSP audio hardware.
+- Sends PSP controller state over the PSP-ICE input channel and sends an initial HELLO.
+- Receives AUDIO_DATA UDP packets and validates the expected 1,024-byte PCM payload.
+- Rejects duplicate and stale/out-of-order audio sequence numbers; counts forward gaps using wrap-safe unsigned arithmetic.
+- Queues accepted audio for a separate playback thread.
+- Plays 44.1 kHz, stereo, signed 16-bit PCM through PSP audio hardware.
 
-The current receiver uses a 16-packet queue and a 4-packet prebuffer. Queue access is protected by a PSP kernel semaphore mutex. The audio module exposes packet received/played/dropped counts, playback errors and queue depth. The main loop tracks sequence gaps, duplicates and out-of-order packets and displays estimated loss on the home dashboard. These are diagnostic counters; duplicate/out-of-order packets are not yet filtered or reordered, and a dedicated underrun counter is not implemented.
+The receiver uses a 16-packet queue and a 4-packet prebuffer. Queue access is protected by a PSP kernel semaphore mutex. The audio module exposes queue-accepted/played/dropped packet counts, playback errors and queue depth. A dedicated playback-underrun counter is not currently exposed.
 
-## Local dashboard scaffold
+## Local dashboard and diagnostics
 
-The current source draws a local 480×272 dashboard with six selectable tiles, D-pad navigation, Cross to open a section and Circle to return home. The Music page and other app pages are placeholders; the media strip is static. Wi-Fi/Bluetooth labels and icons are decorative rather than live radio telemetry. This is not yet the phone-driven infotainment UI, and end-to-end display transport is not implemented.
+The local 480×272 dashboard has six selectable tiles, D-pad navigation, Cross to open a section and Circle to return home. The Music page and other app pages are placeholders; the media strip is static. Wi-Fi/Bluetooth labels and icons are decorative, not live radio telemetry.
 
-## Audio output
+Press **SELECT** from the home screen to open **Audio Diagnostics**. Press **CIRCLE** or **SELECT** to return home. The screen reports:
+- UDP RX, VALID and INVALID datagrams.
+- Queue insertion errors and packets accepted by the queue.
+- Packets played, queue drops, playback errors and current queue depth.
+- Estimated sequence-gap loss, duplicate and out-of-order arrivals.
+- Maximum receive batch and receive-batch limit hits.
 
-The PSP is intentionally part of the audio path:
+UDP RX is not the same as queue-accepted RX/QUEUE. Sequence-gap loss does not identify where a packet disappeared. The phone-driven infotainment UI and end-to-end display transport are not implemented.
+
+## Audio output and sender
+
+The PSP remains in the audio path:
 
 ```text
-iPhone (intended future sender)
-       │
-     Wi-Fi
-       │
-      PSP audio playback
-       │
-  3.5 mm headphone output
-       │
-      AUX
-       │
-   Car stereo
+Future iPhone audio sender
+       │ Wi-Fi / UDP
+       ▼
+PSP audio playback
+       │ 3.5 mm headphone output
+       ▼
+AUX → car stereo
 ```
 
-The iPhone-originated sender is not implemented yet. For development, use the Python test sender in `gateway/src/audio_sender.py`, which generates a synthetic test tone.
+The iPhone-originated sender is not implemented. For development, `gateway/src/audio_sender.py` supports:
+- A generated 440 Hz test tone (default).
+- Audio-file streaming via FFmpeg (`--file`), decoded to the PSP's fixed PCM format.
 
-The current client does not offer a completed Android/iPhone companion-app interface. The documented product target is an iPhone host.
+File mode requires FFmpeg on the development host. Physical PSP playback of file mode remains to be verified.
 
 ## Current networking limitation
 
-The PSP currently sends HELLO and controller-state datagrams to `255.255.255.255:39000`. This is limited IPv4 broadcast, not a completed discovery or pairing protocol. The Python audio test sender instead needs the PSP's IP address as an argument.
+The PSP sends HELLO and controller-state datagrams to `255.255.255.255:39000`. This is limited IPv4 broadcast, not a completed discovery or pairing protocol. The Python audio sender requires the PSP's IP address as an argument.
 
 ## Troubleshooting
 
@@ -85,7 +85,7 @@ The PSP currently sends HELLO and controller-state datagrams to `255.255.255.255
 - If the gateway receives no input packets, check host firewall rules and whether the local network forwards broadcast traffic.
 - If no audio is heard, verify the PSP IP, UDP port 39000, host firewall and sender destination.
 - Start with low PSP and car volume, then increase gradually.
-- If audio crackles, first test both devices close to the access point. If crackling persists, investigate packet loss, audio queue underruns and queue synchronization.
+- If audio crackles, inspect Audio Diagnostics: compare UDP RX, VALID, RX/QUEUE, PLAYED, Q DROP, LOSS and BATCH LIMIT HITS. These counters help narrow down the stage; they do not prove a specific root cause.
 - If `make` cannot find the compiler, verify `PSPDEV`, `PSPSDK` and `PATH`.
 
 For packet definitions and the canonical Python/PSP button-bit mapping, see [Protocol](../docs/protocol.md).
