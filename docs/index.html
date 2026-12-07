@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090d12">
+  <meta name="description" content="PSP-ICE technical documentation: architecture, hardware, UDP protocol, development setup and roadmap.">
+  <title>Documentation — PSP-ICE</title>
+  <link rel="icon" href="../assets/ice-mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/site.css">
+  <script src="../assets/site.js" defer></script>
+</head>
+<body class="docs-page">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="../"><img src="../assets/ice-mark.svg" width="36" height="36" alt=""><span>PSP<span class="brand-dash">-</span>ICE</span></a>
+      <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" aria-label="Open navigation"><span></span><span></span></button>
+      <nav class="nav" id="primary-nav" aria-label="Main navigation"><a href="../#system">The system</a><a href="../#prototype">Prototype</a><a href="./" aria-current="page">Documentation</a><a href="../#roadmap">Roadmap</a><a class="nav-cta" href="https://github.com/LemosPT/PSP-ICE" target="_blank" rel="noreferrer">View on GitHub ↗</a></nav>
+    </div>
+  </header>
+  <main id="main">
+    <section class="docs-hero"><div class="container"><p class="eyebrow">PSP-ICE / KNOWLEDGE BASE</p><h1>Technical<br><span class="accent-text">documentation.</span></h1><p>Understand the system, reproduce the prototype and follow the work still ahead. The repository's Markdown files remain the canonical technical references.</p><div class="docs-hero-meta"><span>01 — SYSTEM DESIGN</span><span>02 — HARDWARE</span><span>03 — PROTOCOL</span><span>04 — DEVELOPMENT</span></div></div></section>
+    <section class="section docs-content">
+      <div class="container">
+        <div class="docs-notice"><span>i</span><p><b>Prototype status:</b> the current documented test is a MacBook Python sender → iPhone Personal Hotspot → PSP receiver. The iPhone companion app and iPhone-originated audio sender are not implemented.</p></div>
+        <div class="docs-layout">
+          <aside class="docs-sidebar"><p class="eyebrow">IN THIS SECTION</p><nav class="docs-nav" aria-label="Documentation sections"><a href="#start">Start here</a><a href="#architecture">Architecture</a><a href="#hardware">Hardware</a><a href="#protocol">Protocol</a><a href="#development">Development setup</a><a href="#roadmap">Roadmap</a><a href="#changelog">Changelog</a></nav></aside>
+          <div class="docs-list">
+            <section id="start" class="doc-group"><p class="eyebrow">START HERE</p><h2>Get oriented.</h2><p>New to PSP-ICE? Start with the system overview, then follow the setup guide to build the PSP client and run the PC-side tests.</p><a class="doc-link" href="https://github.com/LemosPT/PSP-ICE/blob/main/README.md" target="_blank" rel="noreferrer"><span class="doc-number">00</span><span><b>Project README</b><small>Project purpose, current capabilities and repository map</small></span><i>↗</i></a>
+            <a class="doc-link" href="https://github.com/LemosPT/PSP-ICE/blob/main/docs/README.md" target="_blank" rel="noreferrer"><span class="doc-number">00.1</span><span><b>Documentation index</b><small>Terminology, status conventions and source references</small></span><i>↗</i></a></section>
+            <section id="architecture" class="doc-group"><p class="eyebrow">01 / SYSTEM DESIGN</p><h2>Architecture.</h2><p>Understand the roles of the iPhone, PSP and optional development gateway, plus the real boundary between implemented and planned features.</p><a class="doc-link" href="https://github.com/LemosPT/PSP-ICE/blob/main/docs/architecture.md" target="_blank" rel="noreferrer"><span class="doc-number">01</span><span><b>System architecture</b><small>Data flow, component responsibilities and implementation status</small></span><i>↗</i></a></section>
+            <section id="hardware" class="doc-group"><p class="eyebrow">02 / PHYSICAL SYSTEM</p><h2>Hardware.</h2><p>Review the initial PSP-2004 target, iPhone hotspot test arrangement, AUX audio path and vehicle-installation considerations.</p><a class="doc-link" href="https://github.com/LemosPT/PSP-ICE/blob/main/docs/hardware.md" target="_blank" rel="noreferrer"><span class="doc-number">02</span><span><b>Hardware notes</b><small>Target devices, network setup and car audio connection</small></span><i>↗</i></a></section>
+            <section id="protocol" class="doc-group"><p class="eyebrow">03 / NETWORK &amp; AUDIO</p><h2>Protocol.</h2><p>Explore the ICE1 header, UDP channels, message types, input-state payload and fixed PCM audio format. Proposed video transport is clearly marked as unimplemented.</p><a class="doc-link" href="https://github.com/LemosPT/PSP-ICE/blob/main/docs/protocol.md" target="_blank" rel="noreferrer"><span class="doc-number">03</span><span><b>Protocol notes</b><small>14-byte header, channels, audio packets and diagnostics</small></span><i>↗</i></a><a class="doc-link" href="https://github.com/LemosPT/PSP-ICE/blob/main/protocol/specification.md" target="_blank" rel="noreferrer"><span class="doc-number">03.1</span><span><b>Transport specification</b><small>Wire format and proposed display-frame transport</small></span><i>↗</i></a></section>
+            <section id="development" class="doc-group"><p class="eyebrow">04 / BUILD &amp; TEST</p><h2>Development setup.</h2><p>Set up Python protocol tests, run the UDP gateway, build the PSP homebrew client and stream a generated tone or local audio file.</p><a class="doc-link" href="https://github.com/LemosPT/PSP-ICE/blob/main/docs/development-setup.md" target="_blank" rel="noreferrer"><span class="doc-number">04</span><span><b>Development setup guide</b><small>Toolchain requirements and reproducible test commands</small></span><i>↗</i></a><a class="doc-link" href="https://github.com/LemosPT/PSP-ICE/tree/main/gateway" target="_blank" rel="noreferrer"><span class="doc-number">04.1</span><span><b>Python development gateway</b><small>UDP server, packet codec and audio sender</small></span><i>↗</i></a></section>
+            <section id="roadmap" class="doc-group"><p class="eyebrow">05 / WHAT'S NEXT</p><h2>Roadmap.</h2><p>Track the priority order from validating the existing prototype to pairing, the iPhone host, the native PSP interface and vehicle integration.</p><a class="doc-link" href="https://github.com/LemosPT/PSP-ICE/blob/main/docs/roadmap.md" target="_blank" rel="noreferrer"><span class="doc-number">05</span><span><b>Development roadmap</b><small>Prioritized phases and outstanding work</small></span><i>↗</i></a></section>
+            <section id="changelog" class="doc-group"><p class="eyebrow">06 / PROJECT HISTORY</p><h2>Changelog.</h2><p>Read the notable milestones and inspect the full commit history.</p><a class="doc-link" href="https://github.com/LemosPT/PSP-ICE/blob/main/CHANGELOG.md" target="_blank" rel="noreferrer"><span class="doc-number">06</span><span><b>Project changelog</b><small>Notable changes and prototype milestones</small></span><i>↗</i></a><a class="doc-link" href="https://github.com/LemosPT/PSP-ICE/commits/main/" target="_blank" rel="noreferrer"><span class="doc-number">06.1</span><span><b>Commit history</b><small>Every change in the repository</small></span><i>↗</i></a></section>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="closing-cta"><div class="container closing-inner"><div><p class="eyebrow">HAVE A QUESTION OR AN IDEA?</p><h2>Build in the open.</h2><p>Issues, discussions and contributions are welcome.</p></div><div class="closing-actions"><a class="button button-primary" href="https://github.com/LemosPT/PSP-ICE/issues" target="_blank" rel="noreferrer">Open an issue ↗</a><a class="button button-outline" href="https://discord.gg/fgsxAYRT6K" target="_blank" rel="noreferrer">Join Discord ↗</a></div></div></section>
+  </main>
+  <footer class="site-footer"><div class="container footer-top"><a class="brand" href="../"><img src="../assets/ice-mark.svg" width="30" height="30" alt=""><span>PSP<span class="brand-dash">-</span>ICE</span></a><p>A new role for a classic handheld.</p><div class="footer-links"><a href="../">Home</a><a href="https://github.com/LemosPT/PSP-ICE" target="_blank" rel="noreferrer">GitHub ↗</a><a href="https://discord.gg/fgsxAYRT6K" target="_blank" rel="noreferrer">Discord ↗</a></div></div><div class="container footer-bottom"><span>© <span data-year>2026</span> PSP-ICE CONTRIBUTORS</span><span>AN INDEPENDENT OPEN-SOURCE PROJECT</span><a href="#main">BACK TO TOP ↑</a></div></footer>
+</body>
+</html>
