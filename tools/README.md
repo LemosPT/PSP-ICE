@@ -2,18 +2,17 @@
 
 This directory contains small utilities for testing the current protocol implementation.
 
-For a complete setup from a fresh clone—including Python tests, PC-to-PC UDP tests, PSP builds and the PCM audio test—see the [Development Setup guide](../docs/development-setup.md).
+For a complete setup—including Python tests, PC-to-PC UDP tests, PSP builds and audio streaming—see the [Development Setup guide](../docs/development-setup.md).
 
 ## Available tools
 
 | Tool | Purpose |
 |---|---|
-| `test_protocol.py` | Self-tests the Python v1 packet codec |
+| `test_protocol.py` | Self-tests the Python v1 packet codec and key shared protocol constants |
 | `test_client.py` | PC-side HELLO/PING/PONG client for the development gateway |
 | `test_stream.py` | Reserved/empty placeholder; no stream test is implemented yet |
 
-The PCM test sender lives in `gateway/src/audio_sender.py`, and the UDP development server is `gateway/src/server.py`.
-
+The PCM sender lives in `gateway/src/audio_sender.py`; the UDP development server is `gateway/src/server.py`.
 
 ## Run the protocol self-test
 
@@ -29,7 +28,7 @@ Expected output:
 PSP-ICE protocol tests: PASS
 ```
 
-This checks the Python packet codec only. It does not test PSP hardware, Wi-Fi or audio playback.
+This checks the Python packet codec and selected protocol constants. It does not test PSP hardware, Wi-Fi or audio playback.
 
 ## PC ↔ PC protocol test
 
@@ -61,8 +60,4 @@ The v1 header is 14 bytes, network byte order:
 magic[4] version[1] channel[1] type[1] flags[1] sequence[4] payload_length[2]
 ```
 
-For channel values, payload layouts, known implementation gaps and the current PSP/Python button-bit mismatch, see [Protocol Notes](../docs/protocol.md).
-
-## Scope
-
-These scripts are development/test utilities. They do not provide the planned iPhone companion app, music-service integration, production pairing/discovery, or end-to-end video/UI streaming.
+The Python and PSP C button mappings are aligned. For channel values, payload layouts, sequence filtering and diagnostics, see [Protocol Notes](../docs/protocol.md).
