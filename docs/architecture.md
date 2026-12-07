@@ -2,31 +2,32 @@
 
 ## Product direction
 
-PSP-ICE is a phone-powered, music-first infotainment system. The iPhone is the intended host and audio source; a Sony PSP provides the in-car display, physical controls, and **audio playback**.
+PSP-ICE is a phone-powered, music-first infotainment system. The iPhone is the intended host and audio source; a Sony PSP provides the in-car display, physical controls and audio playback.
 
-The defining architectural requirement is that **the PSP remains in the audio path**. Audio travels from the phone to the PSP over local Wi-Fi, is played by the PSP, and leaves through the PSP's 3.5 mm headphone output to the car stereo's AUX input.
+The defining requirement is that the PSP remains in the audio path: digital audio is sent to the PSP over local Wi-Fi, played by the PSP, and output through its 3.5 mm headphone jack to the car stereo's AUX input.
 
-The final installation does not require a PC, Raspberry Pi, or Linux gateway. The existing PC/Linux gateway remains an optional development and protocol-testing tool.
+The final installation does not require a PC, Raspberry Pi or Linux gateway. The current Python gateway is an optional development and protocol-testing tool.
 
 PSP-ICE is CarPlay-inspired; it is not an Apple CarPlay implementation or certification.
 
 ## Current implementation boundary
 
-The architecture below describes the intended product, not a fully completed system.
-
 | Component/path | Current status |
 |---|---|
 | PSP UDP networking and controller-state sender | Implemented prototype |
-| PC/Linux/macOS Python development gateway | Implemented |
-| Python PCM test sender → PSP audio playback | Implemented and hardware-tested |
-| iPhone Personal Hotspot as access point for PSP + MacBook test | Tested |
+| Python PC/Linux/macOS development gateway and protocol tools | Implemented |
+| Python generated-tone sender → PSP audio playback | Implemented; recorded hardware test |
+| Python FFmpeg file decoder/sender | Implemented; PSP file-mode playback not yet verified |
+| PSP audio sequence filtering | Duplicate and stale/out-of-order packets rejected; forward gaps counted |
+| PSP audio queue | 16 slots, 4-packet prebuffer, semaphore mutex and queue/playback counters |
+| PSP local dashboard and Audio Diagnostics page | Implemented in source; physical regression test after recent changes still required |
+| iPhone Personal Hotspot as access point for PSP + MacBook test | Recorded test setup |
 | iPhone companion app and iPhone-originated audio sender | Not implemented |
 | Pairing, discovery, session ownership and reconnect | Not implemented as a complete flow |
-| Local PSP dashboard scaffold | Implemented in source; local navigation and placeholder pages only |
 | Phone-driven UI data and end-to-end display transport | Not implemented |
 | Vehicle installation | Future work |
 
-For reproducible build and test steps, see [Development Setup](development-setup.md). Packet-level status and known discrepancies are in [Protocol](protocol.md).
+For build and test steps, see [Development Setup](development-setup.md). Packet fields and implementation details are in [Protocol](protocol.md).
 
 ## High-level architecture
 
@@ -34,7 +35,6 @@ For reproducible build and test steps, see [Development Setup](development-setup
                     iPhone
        ┌────────────────────────────────┐
        │ Planned PSP-ICE companion app  │
-       │                                │
        │ • App/session logic            │
        │ • Intended audio source        │
        │ • Metadata and media controls  │
@@ -48,41 +48,39 @@ For reproducible build and test steps, see [Development Setup](development-setup
        ┌───────────────┴────────────────┐
        │ Sony PSP                       │
        │ PSP-ICE homebrew client        │
-       │                                │
        │ • Receive and play PCM audio   │
-       │ • Intended 480×272 interface   │
+       │ • Local dashboard scaffold    │
        │ • Read physical controls       │
        │ • Send input to host           │
        └───────────────┬────────────────┘
                        │ 3.5 mm headphone output
-                       │
                     AUX cable
                        │
                  Car stereo
 ```
 
-The phone and PSP have distinct intended responsibilities:
-- The iPhone owns application logic, media-service integration, metadata, session management and the upstream audio source.
-- The PSP receives and plays audio, is intended to render the infotainment interface, and returns physical input.
+The iPhone and PSP have distinct intended responsibilities:
+- The iPhone owns future application logic, media-service integration, metadata, session management and upstream audio source.
+- The PSP receives and plays audio, provides a local UI scaffold and returns physical input.
 - The car receives sound from the PSP's 3.5 mm output.
 
 ## 1. iPhone companion app (planned)
 
-The companion app is the intended primary host for the end-user system. It is not implemented yet.
+The companion app is the intended primary host for the end-user system. It is not implemented.
 
 Planned responsibilities:
 - Manage PSP pairing, connection status and reconnect attempts.
-- Supply audio to the PSP over the local Wi-Fi connection.
+- Supply audio to the PSP over local Wi-Fi.
 - Provide track metadata, artwork and playback state.
 - Receive PSP button/analog events and map them to interface and media actions.
 - Provide UI data designed for the PSP's native 480×272 display.
-- Integrate with music providers within their current SDK/API, account, authentication and iOS restrictions.
+- Integrate with music providers within their SDK/API, account, authentication and iOS restrictions.
 
 ### Audio-source constraint
 
-The iPhone-to-PSP audio sender is **not implemented yet**. The current sender is a Python development tool running on a MacBook/Linux host and generating a test tone.
+The iPhone-to-PSP audio sender is not implemented. The current sender is a Python development tool. It can generate a test tone or decode a local audio file through FFmpeg and transmit PCM to a manually supplied PSP address.
 
-Spotify integration is an open technical constraint: Spotify App Remote is primarily a playback-control/metadata interface and must not be assumed to expose decoded PCM audio for arbitrary forwarding. The project must identify and test a legitimate, technically viable audio source path before committing to a Spotify audio-capture design.
+Spotify integration remains an open technical constraint. Do not assume Spotify App Remote exposes decoded PCM audio for arbitrary forwarding; identify and test a legitimate, technically viable source path first.
 
 ### iOS networking constraints to validate
 
@@ -92,138 +90,68 @@ The app will need appropriate iOS local-network permission. Test hotspot routing
 
 ## 2. PSP client
 
-Target hardware: Sony PSP-2000 family (initial test target PSP-2004) running custom firmware.
+Initial target: Sony PSP-2000 family (PSP-2004) running custom firmware.
 
 Current implemented responsibilities:
-- Join a Wi-Fi access point using the PSP network APIs.
+- Join a Wi-Fi access point using PSP network APIs.
 - Bind a UDP socket on port 39000.
-- Send a HELLO packet and controller-state updates to the limited broadcast address `255.255.255.255`.
-- Receive and buffer digital audio packets.
-- Play audio through the PSP audio hardware.
-- Output sound through the PSP's 3.5 mm headphone jack to the car AUX input.
+- Send HELLO and controller-state updates to limited broadcast address `255.255.255.255`.
+- Receive AUDIO_DATA datagrams and validate the ICE1 header and 1,024-byte PCM payload.
+- Reject duplicate and stale/out-of-order audio sequence numbers; count forward sequence gaps using wrap-safe unsigned arithmetic.
+- Queue PCM for a separate audio worker and play it through PSP audio hardware.
+- Display a local 480×272 dashboard scaffold and an Audio Diagnostics page.
 
-Planned responsibilities:
-- Discover/pair with the companion app or connect using a fallback address.
-- Render the infotainment UI at native 480×272 resolution.
-- Show a clear disconnected/reconnecting state.
+The audio queue has 16 packet slots and a 4-packet prebuffer. A PSP kernel semaphore protects queue state and packet copies. The receive loop drains up to 32 datagrams per iteration while retaining a bounded batch so input/UI processing can run.
 
-The current client has a working UDP audio receive path and a separate controller-input transmit path. Audio and controls have been demonstrated simultaneously. The broadcast destination is a prototype shortcut, not a finished discovery mechanism.
+### Audio diagnostics
 
-## 3. Wi-Fi transport and protocol
+From the home screen, press SELECT to open Audio Diagnostics. The screen distinguishes:
+- UDP RX: all datagrams read from the socket.
+- VALID: structurally valid audio datagrams.
+- INVALID: malformed or unexpected datagrams.
+- Q ERR: failures inserting accepted audio into the queue.
+- RX/QUEUE: packets accepted by the audio queue (not raw socket receives).
+- PLAYED, Q DROP, PLAY ERR and QUEUE: playback and queue statistics.
+- LOSS: estimated forward sequence gaps.
+- DUP and REORD: duplicate and stale/out-of-order sequence arrivals.
+- MAX BATCH and BATCH LIMIT HITS: receive-drain batch observations.
 
-The existing PSP-ICE UDP protocol is the starting point for the direct phone-to-PSP link.
+Sequence-gap loss is inferred at the receiver; it does not identify whether a packet was lost over Wi-Fi or elsewhere. Batch-limit hits are a diagnostic signal, not proof of a root cause. The audio module does not currently expose a dedicated underrun counter.
 
-Default development port: `39000/UDP`.
+The local dashboard's app pages remain placeholders, the media strip is static, and Wi-Fi/Bluetooth graphics are decorative rather than live telemetry. The phone-driven display transport is not implemented.
 
-Logical channels:
-- **Control:** currently basic HELLO/PING/PONG test messages; pairing, capability negotiation, disconnect and reconnect semantics remain future work.
-- **Display:** intended UI/video frames or display updates from phone to PSP; end-to-end receiver is not implemented.
-- **Input:** button/analog events from PSP to host; current PSP sender exists.
-- **Audio:** PCM audio packets from development host to PSP; current test path exists.
+## 3. Python development gateway
 
-Keep transport responsibilities separate. Input/session handling should remain responsive while audio is being received and played.
+The optional gateway provides:
+- UDP server for HELLO/PING/PONG and input diagnostics.
+- Shared Python implementation of the v1 packet format.
+- Audio sender with generated-tone mode.
+- FFmpeg-backed file mode that converts supported source files to 44.1 kHz, stereo, signed 16-bit little-endian PCM and sends the existing AUDIO_DATA packet format.
 
-## 4. Audio architecture
+File mode requires FFmpeg installed on the sender host. It does not turn the gateway into the intended iPhone host, nor does source-level support prove file playback on PSP hardware.
 
-### Required audio route
+The sender seeds its sequence from a monotonic clock so a restarted sender is less likely to restart below the sequence number already accepted by a running PSP receiver.
+
+## 4. Network and protocol boundary
+
+The prototype uses UDP port 39000 and a 14-byte ICE1 header. UDP does not guarantee delivery or ordering. The PSP rejects duplicate/stale audio packets and counts forward sequence gaps, but does not retransmit missing audio or recover lost packets.
+
+The PSP sends HELLO and INPUT_STATE to limited broadcast. The Python audio sender targets a manually supplied PSP IP. Discovery, pairing, authentication, session ownership, capability negotiation and a complete reconnect state machine remain future work.
+
+## 5. Vehicle audio path
 
 ```text
-iPhone audio source / companion app (planned)
-              │
-              │ local Wi-Fi / UDP PCM
-              ▼
-        PSP audio receiver
-              │
-        PCM queue/buffer
-              │
-        PSP audio hardware
-              │
-        3.5 mm headphone output
-              │
-           AUX cable
-              │
-          Car stereo
+Future iPhone audio source
+          │
+       Wi-Fi/UDP
+          │
+     PSP PCM playback
+          │
+  3.5 mm headphone output
+          │
+         AUX
+          │
+     Car stereo
 ```
 
-The PSP is not merely a display terminal: it receives and plays the audio stream. Do not route the phone's audio directly to the car as the baseline architecture.
-
-### Current prototype format
-
-- Signed 16-bit little-endian PCM.
-- Stereo.
-- 44,100 Hz.
-- 256 frames per packet.
-- 1,024 PCM bytes per packet, plus the 14-byte transport header.
-- Each packet represents approximately 5.8 ms of audio.
-- PSP receiver currently uses a 16-packet queue and a 4-packet prebuffer.
-
-The audio queue is protected by a PSP kernel semaphore mutex. The audio module exposes received/played/dropped packet counts, playback errors and queue depth. The main loop separately tracks sequence gaps, duplicates and out-of-order datagrams and displays estimated packet loss on the home dashboard. These counters are diagnostic only: duplicates and out-of-order packets are still passed to the audio queue, and a dedicated underrun counter is not implemented. Physical-device stress testing and tuning remain necessary.
-
-### Verified audio milestone
-
-The Python test sender ran on a MacBook connected to the iPhone Personal Hotspot. The PSP was also connected to that hotspot. The MacBook sent test PCM over UDP to the PSP, and the PSP played it cleanly. The same audio receiver had previously been tested over the home router; crackling at greater distance was eliminated when the PSP was brought close to the router.
-
-This validates the network-to-PSP playback path and the iPhone hotspot network arrangement. It does **not** yet validate the iPhone as the audio sender or Spotify audio integration.
-
-## 5. UI and interaction design
-
-### Display constraints
-- Native PSP resolution: 480×272.
-- Design at target resolution from the beginning.
-- Use large typography, high contrast, simple icons and clear focus states.
-- Avoid dense layouts and tiny touch targets; the PSP is controlled with physical buttons.
-
-A local PSP-native GU dashboard scaffold is present in the current source. It draws six selectable tiles and a static media strip, supports D-pad navigation, Cross to open a section and Circle to return home, and displays estimated audio packet loss when sequence data is available. App pages are placeholders; media metadata, playback controls, live Wi-Fi/Bluetooth telemetry and phone-driven display updates are not implemented. This scaffold is source-verified, not independently hardware-validated.
-
-### Initial screens
-
-**Home dashboard**
-- Music
-- Now Playing
-- Navigation (future/placeholder)
-- Phone (future/placeholder)
-- Podcasts (future/placeholder)
-- Settings / connection
-
-**Now Playing**
-- Album artwork
-- Track title and artist
-- Playback progress
-- Play/pause, previous, next
-- Optional shuffle/repeat state when supported
-
-**Connection state**
-- Connected/disconnected indicator
-- Hotspot/Wi-Fi status where available
-- Reconnecting message and retry behaviour
-
-### Input mapping
-
-The PSP D-pad and analog stick are intended to navigate focus. Cross selects; Circle goes back; Start/Select may be assigned to system shortcuts. L/R can be mapped to previous/next track when appropriate. Final mappings should be configurable and documented.
-
-## 6. Optional PC/Linux development gateway
-
-The existing `gateway/` code remains useful for:
-- Testing UDP protocol changes without the iPhone app.
-- Sending test PCM audio to the PSP.
-- Inspecting input packets and session traffic.
-- Developing the PSP client independently of iOS.
-- Reproducing audio tests and measuring performance.
-
-It is a development tool, not a required component of the intended in-car installation.
-
-## 7. Development phases
-
-See the [Development Roadmap](roadmap.md) for prioritized work and status.
-
-## Design principles
-
-- **The PSP must remain in the audio path.**
-- iPhone is the intended app host and audio source.
-- PSP is the display, physical controller and audio playback endpoint.
-- No PC is required for normal end-user operation.
-- The PC/Linux gateway is optional development infrastructure.
-- Dedicated music-first UI, not phone-screen mirroring.
-- Keep the PSP client lightweight.
-- Separate display, input, session and audio responsibilities.
-- Be realistic about PSP Wi-Fi throughput and iOS networking restrictions.
+The PSP must remain in the path. Vehicle installation, secure mounting, safe cable routing, charging and heat testing remain future work.
