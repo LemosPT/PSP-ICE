@@ -4,7 +4,7 @@
 
 - Low latency on PSP-class Wi-Fi hardware.
 - Small UDP datagrams.
-- Audio packets are played in order and buffered to absorb short network jitter.
+- Audio packets are played in sequence order and buffered to absorb short network jitter.
 - Input remains responsive while audio is received.
 - Display frames may tolerate packet loss and be superseded by newer frames.
 - Keep the protocol simple enough to implement in PSP homebrew and an iOS companion app.
@@ -19,7 +19,7 @@ Default port:
 39000/UDP
 ```
 
-UDP does not guarantee delivery, ordering or retransmission. The PSP currently detects audio sequence gaps, duplicates and out-of-order datagrams for diagnostics, but does not yet discard/reorder them or recover missing audio.
+UDP does not guarantee delivery, ordering or retransmission. The PSP audio receiver rejects duplicate and stale/out-of-order sequence numbers and counts forward sequence gaps. It does not retransmit missing packets or recover missing audio.
 
 ## Logical channels
 
@@ -44,7 +44,7 @@ Every message begins with a fixed 14-byte header in network byte order (big endi
 | Sequence | 4 bytes | Transport message sequence number |
 | Payload length | 2 bytes | Number of payload bytes following the header |
 
-Total header size: **14 bytes**. The Python reference codec currently accepts payloads up to 60,000 bytes. This is not a proven end-to-end PSP payload limit: the PSP implementation uses smaller fixed receive/send buffers and validates the current audio datagram size separately.
+Total header size: **14 bytes**. The Python reference codec accepts payloads up to 60,000 bytes. This is not a proven end-to-end PSP payload limit: the PSP implementation uses smaller fixed receive/send buffers and validates the current audio datagram size separately.
 
 ## Message types
 
@@ -60,8 +60,6 @@ Total header size: **14 bytes**. The Python reference codec currently accepts pa
 ## Audio transport (implemented prototype)
 
 ### PCM format
-
-The current test sender and PSP receiver use this fixed PCM format:
 
 | Property | Value |
 |---|---|
@@ -79,43 +77,60 @@ The current test sender and PSP receiver use this fixed PCM format:
 
 Each AUDIO_DATA message payload is exactly 1,024 bytes. Samples are interleaved left/right signed 16-bit values. There is no additional audio-specific payload header.
 
-The sender increments the outer 32-bit sequence number for each audio datagram. The PSP receiver validates the ICE1 header, channel, message type and expected payload length before passing PCM to the audio queue. The main loop tracks sequence gaps, duplicates and out-of-order packets and renders an estimated loss percentage on the local dashboard. These are diagnostics only: duplicate/out-of-order packets are not yet rejected or reordered before queueing.
+The Python sender supports a generated test tone and FFmpeg-backed file decoding. Both produce the same PCM format and packet structure. File mode requires FFmpeg on the sender host; the existence of this mode does not establish PSP hardware playback validation.
+
+### Sequence handling
+
+The sender increments the outer 32-bit sequence number for each audio datagram. It seeds the initial sequence from the sender host's monotonic clock so separate sender process runs are less likely to restart below the last sequence already accepted by a running PSP receiver.
+
+The PSP receiver:
+- Accepts the first valid audio sequence.
+- Rejects duplicate sequence values.
+- Accepts forward sequence progress and counts missing sequence values as estimated loss.
+- Rejects stale/out-of-order values.
+- Uses unsigned half-range subtraction to handle 32-bit wraparound.
+
+This is receiver-side filtering, not retransmission or recovery. A sequence gap does not identify where a packet was lost.
 
 ### PSP buffering and playback
 
 The current PSP implementation:
 - Receives UDP datagrams on port 39000.
-- Drains multiple queued datagrams between controller input updates.
-- Queues PCM for a separate audio worker thread.
+- Drains up to 32 queued datagrams per main-loop iteration.
+- Queues accepted PCM for a separate audio worker thread.
 - Uses 16 packet slots (nominal capacity approximately 92.9 ms).
 - Waits for 4 packets before starting playback (nominal prebuffer approximately 23.2 ms).
 - Plays 256-frame stereo blocks through the PSP audio API.
+- Protects queue state and packet copies with a PSP kernel semaphore mutex.
+- Drops the oldest queued packet when full and increments a drop counter.
 
-These are current prototype settings, not final performance guarantees. Queue state and packet copies are protected by a PSP kernel semaphore mutex. When full, the queue drops the oldest queued packet and increments a drop counter. The audio module exposes received/played/dropped packet counts, playback errors and queue depth. A dedicated playback-underrun counter and packet reorder/rejection policy remain future work.
+The audio module exposes queue-accepted, played and dropped packet counts, playback errors and queue depth. It does not currently expose a dedicated playback-underrun counter.
 
-### Verified end-to-end development test
+### Receiver diagnostics
 
-The Python sender `gateway/src/audio_sender.py` generated a 440 Hz stereo PCM test tone and sent it over UDP to the PSP.
+Press SELECT on the PSP home screen to open Audio Diagnostics. The display reports raw UDP receives, valid audio datagrams, invalid datagrams, queue insertion errors, queue-accepted packets, played packets, queue drops, playback errors, queue depth, sequence-gap loss, duplicates, out-of-order arrivals, maximum receive batch and receive-batch limit hits.
 
-The test was performed with:
-1. The PSP connected to the iPhone Personal Hotspot.
-2. The MacBook also connected to the same iPhone Personal Hotspot.
-3. The MacBook running the Python sender.
-4. The PSP receiving and playing the PCM packets.
+The counters help localize the stage at which traffic is not progressing. They do not prove the cause of packet loss or guarantee that the receive batch change has fixed a backlog.
 
-Clean playback was confirmed in this hotspot setup. The iPhone served as the Wi-Fi access point; the MacBook was still the audio sender. This test does not mean the iPhone companion app or iPhone-originated audio sender is already implemented.
+### Recorded end-to-end development test
+
+The recorded test used:
+1. PSP connected to the iPhone Personal Hotspot.
+2. MacBook connected to the same hotspot.
+3. MacBook running the Python generated-tone sender.
+4. PSP receiving and playing PCM.
+
+Clean generated-tone playback was recorded in this setup. The iPhone served as the Wi-Fi access point; the MacBook was the audio sender. This does not mean the iPhone companion app or iPhone-originated sender exists.
 
 The PSP's 3.5 mm headphone output is the intended physical audio connection to the car AUX input.
 
 ## Local PSP dashboard status
 
-The PSP source includes a local GU dashboard scaffold with six tiles, D-pad navigation, Cross-to-open and Circle-to-return behaviour. Its app pages are placeholders and the media strip is static. The dashboard does not receive UI data from the phone; end-to-end display transport remains unimplemented. The Wi-Fi/Bluetooth status graphics are decorative, not live telemetry.
+The PSP source includes a local GU dashboard scaffold with six tiles, D-pad navigation, Cross-to-open and Circle-to-return behaviour. Pressing SELECT from home opens Audio Diagnostics; CIRCLE or SELECT returns home. App pages remain placeholders, the media strip is static, and Wi-Fi/Bluetooth graphics are decorative. The dashboard does not receive UI data from the phone; end-to-end display transport remains unimplemented.
 
 ## Video transport
 
 ### Display target
-
-The initial PSP display target is:
 
 ```text
 Width:  480 pixels
@@ -124,9 +139,7 @@ Height: 272 pixels
 
 ### Proposed initial prototype format
 
-The video design below is a transport proposal and must not be mistaken for a completed receiver implementation.
-
-The first proposed video prototype uses uncompressed RGB565 frames.
+The video design below is a transport proposal, not a completed receiver implementation. The first proposed prototype uses uncompressed RGB565 frames.
 
 ```text
 RGB565
@@ -136,13 +149,7 @@ RGB565
 5 bits blue
 ```
 
-A complete 480×272 RGB565 frame contains:
-
-```text
-480 × 272 × 2 = 261,120 bytes
-```
-
-A complete frame cannot fit in one UDP datagram and would need fragmentation.
+A complete 480×272 RGB565 frame contains 480 × 272 × 2 = 261,120 bytes and would need fragmentation across UDP datagrams.
 
 ### Proposed VIDEO_FRAME payload
 
@@ -160,7 +167,7 @@ Each VIDEO_FRAME message may contain one fragment. The proposed payload begins w
 
 Proposed pixel format identifier: `1 = RGB565`.
 
-The receiver design should validate each fragment, reconstruct complete frames, discard incomplete/obsolete frames, and display the newest complete frame. This proposal must be validated against PSP Wi-Fi throughput before implementation choices are finalized.
+The receiver design should validate fragments, reconstruct complete frames, discard incomplete/obsolete frames and display the newest complete frame. Validate against PSP Wi-Fi throughput before finalizing implementation choices.
 
 ## Input strategy
 
@@ -176,7 +183,7 @@ The analog stick is normally centered around 128 on each axis. Newer input state
 
 ## Control/session strategy
 
-HELLO, PING and PONG are used for basic endpoint discovery and connectivity testing. The current prototype does not define authentication or encryption. Pairing, session ownership, reconnect and capability negotiation remain future work.
+HELLO, PING and PONG support basic endpoint announcement and connectivity testing. The current prototype does not define authentication or encryption. Pairing, session ownership, reconnect and capability negotiation remain future work.
 
 ## Compatibility
 
