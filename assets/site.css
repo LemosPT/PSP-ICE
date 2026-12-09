@@ -98,3 +98,17 @@ h1,h2,h3,.brand{font-family:var(--display);font-optical-sizing:auto}
 .device{position:relative;z-index:1}
 .stage-label,.stage-caption,.stage-index{position:relative;z-index:2}
 @media(max-width:720px){.brand-wordmark{width:126px}.brand{min-width:130px}.brand-emblem{width:70%;right:0;top:42%;opacity:.14}}
+
+
+/* Hero hardware image — supplied PSP-ICE concept art */
+.device-stage{min-width:0;position:relative;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:24px 0 34px;min-height:390px}
+.psp-hero-art{position:relative;z-index:1;width:100%;max-width:650px;margin:auto;display:grid;place-items:center}
+.psp-hero-art:before{content:"";position:absolute;inset:18% 8%;z-index:-1;border-radius:50%;background:rgba(38,132,220,.19);filter:blur(58px)}
+.psp-hero-art img{display:block;width:100%;height:auto;object-fit:contain;filter:drop-shadow(0 26px 34px rgba(0,0,0,.42));transform:rotate(-1deg);transition:transform .35s ease,filter .35s ease}
+@media(hover:hover){.psp-hero-art img:hover{transform:rotate(0) scale(1.025);filter:drop-shadow(0 30px 42px rgba(0,0,0,.5))}}
+.device-stage .stage-label,.device-stage .stage-caption,.device-stage .stage-index{width:100%}
+.device-stage .stage-label{margin-bottom:12px}
+.device-stage .stage-caption{margin-top:14px}
+@media(max-width:980px){.device-stage{min-height:320px}.psp-hero-art{max-width:560px}}
+@media(max-width:720px){.device-stage{min-height:0;padding:14px 0 20px;margin-top:8px}.psp-hero-art{width:100%;max-width:560px}.psp-hero-art img{transform:none}.device-stage .stage-label{font-size:8px}.device-stage .stage-caption{font-size:8px;margin-top:8px}.device-stage .stage-index{font-size:8px}}
+@media(prefers-reduced-motion:reduce){.psp-hero-art img{transition:none}}
