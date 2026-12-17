@@ -6,6 +6,7 @@ typedef struct {
     unsigned int packets_played;
     unsigned int packets_dropped;
     unsigned int playback_errors;
+    unsigned int playback_underruns;
     unsigned int queue_depth;
 } ice_audio_stats_t;
 

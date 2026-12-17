@@ -251,7 +251,9 @@ static void draw_diagnostics(const ice_audio_stats_t *stats,
     snprintf(left, sizeof(left), "BATCH LIMIT HITS %u", receive_batch_limit_hits);
     ice_gfx_text(28, 204, left, 1,
                  receive_batch_limit_hits ? GU_RGBA(255, 190, 90, 255) : UI_COLOR_MUTED);
-    ice_gfx_text(250, 204, "O BACK", 1, UI_COLOR_MUTED);
+    snprintf(right, sizeof(right), "UNDERRUN %u O BACK", stats->playback_underruns);
+    ice_gfx_text(250, 204, right, 1,
+                 stats->playback_underruns ? GU_RGBA(255, 190, 90, 255) : UI_COLOR_MUTED);
     draw_media_strip();
 }
 
