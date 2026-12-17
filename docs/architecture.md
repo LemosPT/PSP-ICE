@@ -101,7 +101,7 @@ Current implemented responsibilities:
 - Queue PCM for a separate audio worker and play it through PSP audio hardware.
 - Display a local 480×272 dashboard scaffold and an Audio Diagnostics page.
 
-The audio queue has 16 packet slots and a 4-packet prebuffer. A PSP kernel semaphore protects queue state and packet copies. The receive loop drains up to 32 datagrams per iteration while retaining a bounded batch so input/UI processing can run.
+The audio queue has 16 packet slots and a 4-packet prebuffer. A PSP kernel semaphore protects queue state, packet copies and audio counters. The audio worker counts playback-underrun episodes after startup when it needs a packet and the queue is empty; it counts once until audio resumes, rather than incrementing on every empty-queue poll. The receive loop drains up to 32 datagrams per iteration while retaining a bounded batch so input/UI processing can run.
 
 ### Audio diagnostics
 
@@ -116,7 +116,7 @@ From the home screen, press SELECT to open Audio Diagnostics. The screen disting
 - DUP and REORD: duplicate and stale/out-of-order sequence arrivals.
 - MAX BATCH and BATCH LIMIT HITS: receive-drain batch observations.
 
-Sequence-gap loss is inferred at the receiver; it does not identify whether a packet was lost over Wi-Fi or elsewhere. Batch-limit hits are a diagnostic signal, not proof of a root cause. The audio module does not currently expose a dedicated underrun counter.
+Sequence-gap loss is inferred at the receiver; it does not identify whether a packet was lost over Wi-Fi or elsewhere. Batch-limit hits are a diagnostic signal, not proof of a root cause. UNDERRUN counts queue-starvation episodes observed by the audio worker after playback has started. One continuous empty-queue period counts once; the counter rearms when a packet is dequeued. It is not a count of missing network packets and does not by itself identify the cause of an audible gap.
 
 The local dashboard's app pages remain placeholders, the media strip is static, and Wi-Fi/Bluetooth graphics are decorative rather than live telemetry. The phone-driven display transport is not implemented.
 

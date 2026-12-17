@@ -29,6 +29,7 @@ static unsigned int packets_received;
 static unsigned int packets_played;
 static unsigned int packets_dropped;
 static unsigned int playback_errors;
+static unsigned int playback_underruns;
 
 static int audio_running;
 
@@ -55,6 +56,8 @@ static int audio_thread_main(SceSize args, void *argp) {
     int ready;
     int has_packet;
     int ret;
+    int playback_started = 0;
+    int underrun_active = 0;
     (void)args;
     (void)argp;
 
@@ -67,7 +70,10 @@ static int audio_thread_main(SceSize args, void *argp) {
 
         audio_unlock();
 
-        if (!running || ready) break;
+        if (!running || ready) {
+            playback_started = running && ready;
+            break;
+        }
         sceKernelDelayThread(1000);
     }
 
@@ -84,6 +90,11 @@ static int audio_thread_main(SceSize args, void *argp) {
             queue_tail = (queue_tail + 1) % AUDIO_QUEUE_SLOTS;
             queue_count--;
             has_packet = 1;
+            underrun_active = 0;
+        } else if (running && playback_started && !underrun_active) {
+            /* Count one starvation episode, not every empty-queue poll. */
+            playback_underruns++;
+            underrun_active = 1;
         }
 
         audio_unlock();
@@ -125,6 +136,7 @@ int ice_audio_init(void) {
     packets_played = 0;
     packets_dropped = 0;
     playback_errors = 0;
+    playback_underruns = 0;
 
     audio_mutex = sceKernelCreateSema(
         "ice_audio_mutex", 1, 1, 1, NULL
@@ -206,6 +218,7 @@ void ice_audio_get_stats(ice_audio_stats_t *stats) {
     stats->packets_played = 0;
     stats->packets_dropped = 0;
     stats->playback_errors = 0;
+    stats->playback_underruns = 0;
     stats->queue_depth = 0;
 
     if (audio_lock() < 0) return;
@@ -214,6 +227,7 @@ void ice_audio_get_stats(ice_audio_stats_t *stats) {
     stats->packets_played = packets_played;
     stats->packets_dropped = packets_dropped;
     stats->playback_errors = playback_errors;
+    stats->playback_underruns = playback_underruns;
     stats->queue_depth = queue_count;
 
     audio_unlock();

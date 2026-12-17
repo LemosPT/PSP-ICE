@@ -94,7 +94,7 @@ The current PSP implementation:
 - Protects queue state and packet copies with a PSP kernel semaphore mutex.
 - Drops the oldest queued packet when full and increments a drop counter.
 
-The audio module exposes queue-accepted packets, played packets, queue drops, playback errors and current queue depth. A dedicated playback-underrun counter is not currently exposed.
+The audio module exposes queue-accepted packets, played packets, queue drops, playback errors, playback-underrun episodes and current queue depth. UNDERRUN increments once when the audio worker reaches an empty queue after startup; it does not increment repeatedly while the worker polls the same empty period. The counter rearms after a packet is dequeued. This measures local queue starvation, not network packet loss.
 
 ### On-device Audio Diagnostics
 
@@ -115,6 +115,7 @@ Press **SELECT** on the home screen to open the Audio Diagnostics screen. Press 
 | DUP / REORD | Duplicate and stale/out-of-order sequence arrivals |
 | MAX BATCH | Largest receive batch observed in one loop iteration |
 | BATCH LIMIT HITS | Iterations where the 32-packet receive limit was reached while more data was waiting |
+| UNDERRUN | Playback queue-starvation episodes after startup; one count per continuous empty-queue period |
 
 These counters help separate socket traffic, valid audio, queue acceptance and playback. They do not prove where network loss occurred or establish that a receive backlog is the root cause.
 
